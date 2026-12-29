@@ -70,11 +70,11 @@ export default function UploadPage() {
   return (
     <main>
       <h1>Upload a work order</h1>
-      <p>Reads the first work order in a CSV or XLSX file. PDF is coming next.</p>
+      <p>Reads one work order from a PDF, CSV or XLSX file. Scanned pages are not supported yet.</p>
 
       <label className="drop">
-        CSV or XLSX
-        <input type="file" accept=".xlsx,.csv" onChange={chooseFile} />
+        PDF, CSV or XLSX
+        <input type="file" accept=".pdf,.xlsx,.csv" onChange={chooseFile} />
       </label>
 
       {order && (

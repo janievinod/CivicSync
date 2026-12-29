@@ -2,6 +2,7 @@ import csv
 import io
 from datetime import date, datetime
 
+import pymupdf
 from openpyxl import load_workbook
 
 # Column headings we accept for each field
@@ -41,11 +42,34 @@ def read_rows(filename, data):
         except Exception:
             raise ValueError("This Excel file could not be opened.")
         return [list(row) for row in sheet.iter_rows(values_only=True)]
-    raise ValueError("Only CSV and XLSX can be read for now. PDF comes next.")
+    if name.endswith(".pdf"):
+        return read_pdf(data)
+    raise ValueError("Choose a PDF, XLSX or CSV file.")
+
+
+def read_pdf(data):
+    """Read 'Label: value' lines from a digital PDF."""
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            text = "\n".join(page.get_text(sort=True) for page in doc)
+    except Exception:
+        raise ValueError("This PDF could not be opened.")
+    if not text.strip():
+        raise ValueError("This PDF looks scanned. Scanned pages are not supported yet.")
+    known = {name for names in ALIASES.values() for name in names}
+    found = {}
+    for line in text.splitlines():
+        label, colon, value = line.partition(":")
+        label = label.strip().lower()
+        if colon and label in known and value.strip():
+            found.setdefault(label, value.strip())
+    if not found:
+        raise ValueError("No work order fields were found in this PDF.")
+    return [list(found), list(found.values())]
 
 
 def read_work_order(filename, data):
-    """Read the headings and the first work order of a CSV or XLSX file."""
+    """Read the headings and the first work order in a file."""
     rows = [r for r in read_rows(filename, data) if any(str(c or "").strip() for c in r)]
     if len(rows) < 2:
         raise ValueError("The file needs a heading row and at least one work order.")
