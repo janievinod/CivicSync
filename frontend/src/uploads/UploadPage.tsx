@@ -12,15 +12,7 @@ const fields = [
 
 type Order = Record<(typeof fields)[number]['key'], string>
 
-// Sample result until the real extraction API exists. End date is left blank on purpose.
-const sample: Order = {
-  work_order_id: 'WTR-001',
-  department: 'water',
-  work_type: 'pipeline_replacement',
-  street_name: 'Velachery Main Road',
-  start_date: '2027-01-10',
-  end_date: '',
-}
+const API = 'http://localhost:8000/work-orders/upload'
 
 export default function UploadPage() {
   const [fileName, setFileName] = useState('')
@@ -28,18 +20,27 @@ export default function UploadPage() {
   const [message, setMessage] = useState('')
   const [submitted, setSubmitted] = useState('')
 
-  function chooseFile(e: ChangeEvent<HTMLInputElement>) {
+  async function chooseFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
     setSubmitted('')
-    if (!/\.(pdf|xlsx|csv)$/i.test(file.name)) {
-      setOrder(null)
-      setMessage('Choose a PDF, XLSX or CSV file.')
-      return
+    setOrder(null)
+    setMessage('Reading the file...')
+    const body = new FormData()
+    body.append('file', file)
+    try {
+      const response = await fetch(API, { method: 'POST', body })
+      const data = await response.json()
+      if (!response.ok) {
+        setMessage(data.detail ?? 'The file could not be read.')
+        return
+      }
+      setFileName(file.name)
+      setOrder(data)
+      setMessage('')
+    } catch {
+      setMessage('Cannot reach the backend. Check that it is running.')
     }
-    setMessage('')
-    setFileName(file.name)
-    setOrder(sample)
   }
 
   function submit() {
@@ -69,11 +70,11 @@ export default function UploadPage() {
   return (
     <main>
       <h1>Upload a work order</h1>
-      <p>Demo mode: the file is not read yet, so the details below are sample data.</p>
+      <p>Reads the first work order in a CSV or XLSX file. PDF is coming next.</p>
 
       <label className="drop">
-        PDF, XLSX or CSV
-        <input type="file" accept=".pdf,.xlsx,.csv" onChange={chooseFile} />
+        CSV or XLSX
+        <input type="file" accept=".xlsx,.csv" onChange={chooseFile} />
       </label>
 
       {order && (
