@@ -1,0 +1,12 @@
+body { margin: 0; background: #f3f6f8; color: #17262f; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 36rem; margin: 0 auto; padding: 2rem 1rem; }
+.drop, section { display: block; background: #fff; border: 1px solid #c9d5dc; border-radius: 8px; padding: 1.25rem; margin-top: 1rem; }
+.drop { border: 2px dashed #0b6b78; }
+.drop input { display: block; margin-top: .5rem; }
+.field { display: block; margin-bottom: .8rem; }
+.field input { display: block; box-sizing: border-box; width: 100%; padding: .5rem; font: inherit; border: 1px solid #9fb1bb; border-radius: 4px; }
+.missing input { border: 2px solid #b45309; background: #fff7ed; }
+.missing small { color: #92400e; }
+button { background: #0b6b78; color: #fff; border: 0; border-radius: 4px; padding: .65rem 1.2rem; font: inherit; cursor: pointer; }
+pre { overflow-x: auto; }
+[role="alert"] { color: #a11d1d; }
