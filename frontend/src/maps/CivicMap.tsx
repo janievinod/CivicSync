@@ -117,7 +117,7 @@ function createPopup(title: string, details: [string, string][]) {
 function CivicMap() {
   const mapContainer = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const projectMarkers = useRef>(new Map());
+  const projectMarkers = useRef(new Map<string, Marker>());
 
   const [selectedDepartments, setSelectedDepartments] =
     useState<Department[]>(departments);
