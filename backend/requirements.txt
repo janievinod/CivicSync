@@ -3,3 +3,5 @@ uvicorn
 python-multipart
 openpyxl
 pymupdf
+networkx
+ortools
