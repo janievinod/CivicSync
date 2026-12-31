@@ -1,4 +1,3 @@
-
 import CivicMap from './maps/CivicMap';
 import './App.css';
 
@@ -8,7 +7,7 @@ function App() {
       <header className="app-header">
         <div>
           <h1>CivicSync</h1>
-          <p>GIS Intelligence & Infrastructure Mapping</p>
+          <p>GIS Intelligence &amp; Infrastructure Mapping</p>
         </div>
       </header>
 
@@ -17,8 +16,7 @@ function App() {
           <div className="section-heading">
             <h2>Infrastructure Map</h2>
             <p>
-              Explore road networks and infrastructure projects
-              across Chennai.
+              Explore road networks and infrastructure projects across Chennai.
             </p>
           </div>
 
