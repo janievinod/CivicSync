@@ -1,12 +1,18 @@
-
-import { useEffect, useRef, useState } from 'react';
-
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Map as MapLibreMap,
   NavigationControl,
   Marker,
   Popup
 } from 'maplibre-gl';
+import { runSpatialAnalysis } from '../services/gisService';
+import type {
+  AnalyzeResponse,
+  Department,
+  InfrastructureProject,
+  ProjectStatus,
+  WorkType
+} from '../types/gis';
 
 const roads = [
   {
@@ -41,52 +47,55 @@ const roads = [
   }
 ];
 
-const projects = [
+const projects: (InfrastructureProject & { color: string; symbol: string })[] = [
   {
     id: 'WAT001',
+    name: 'Underground Pipeline Installation',
     department: 'Water Supply',
-    workType: 'Underground Pipeline Installation',
+    workType: 'Pipeline Repair',
     status: 'Planned',
-    coordinates: [80.2500, 13.0660] as [number, number],
+    roadSegmentId: 'RD001',
+    coordinates: [80.2500, 13.0660],
+    bufferRadiusMeters: 60,
     color: '#2999D6',
     symbol: 'W'
   },
   {
     id: 'ELE001',
+    name: 'Underground Cable Maintenance',
     department: 'Electricity',
-    workType: 'Underground Cable Maintenance',
+    workType: 'Cable Laying',
     status: 'In Progress',
-    coordinates: [80.2610, 13.0610] as [number, number],
+    roadSegmentId: 'RD002',
+    coordinates: [80.2610, 13.0610],
+    bufferRadiusMeters: 50,
     color: '#D69B20',
     symbol: 'E'
   },
   {
     id: 'DRN001',
+    name: 'Stormwater Drain Construction',
     department: 'Drainage',
-    workType: 'Stormwater Drain Construction',
+    workType: 'Excavation',
     status: 'Planned',
-    coordinates: [80.2460, 13.0730] as [number, number],
+    roadSegmentId: 'RD003',
+    coordinates: [80.2460, 13.0730],
+    bufferRadiusMeters: 50,
     color: '#26966B',
     symbol: 'D'
   }
 ];
 
-const departments = [
-  'Water Supply',
-  'Electricity',
-  'Drainage'
+const departments: Department[] = ['Water Supply', 'Electricity', 'Drainage'];
+const statuses: ProjectStatus[] = ['Planned', 'In Progress', 'Completed'];
+const workTypes: WorkType[] = [
+  'Excavation',
+  'Pipeline Repair',
+  'Cable Laying',
+  'Inspection'
 ];
 
-const statuses = [
-  'Planned',
-  'In Progress',
-  'Completed'
-];
-
-function createPopup(
-  title: string,
-  details: [string, string][]
-) {
+function createPopup(title: string, details: [string, string][]) {
   const container = document.createElement('div');
 
   const heading = document.createElement('strong');
@@ -107,16 +116,19 @@ function createPopup(
 
 function CivicMap() {
   const mapContainer = useRef<HTMLDivElement | null>(null);
-
-  const projectMarkers = useRef<Map<string, Marker>>(new Map());
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const projectMarkers = useRef>(new Map());
 
   const [selectedDepartments, setSelectedDepartments] =
-    useState<string[]>(departments);
-
+    useState<Department[]>(departments);
   const [selectedStatuses, setSelectedStatuses] =
-    useState<string[]>(statuses);
+    useState<ProjectStatus[]>(statuses);
+  const [selectedWorkTypes, setSelectedWorkTypes] =
+    useState<WorkType[]>(workTypes);
+  const [selectedRoadId, setSelectedRoadId] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
 
-  const toggleDepartment = (department: string) => {
+  const toggleDepartment = (department: Department) => {
     setSelectedDepartments((previous) =>
       previous.includes(department)
         ? previous.filter((item) => item !== department)
@@ -124,7 +136,7 @@ function CivicMap() {
     );
   };
 
-  const toggleStatus = (status: string) => {
+  const toggleStatus = (status: ProjectStatus) => {
     setSelectedStatuses((previous) =>
       previous.includes(status)
         ? previous.filter((item) => item !== status)
@@ -132,34 +144,56 @@ function CivicMap() {
     );
   };
 
+  const toggleWorkType = (workType: WorkType) => {
+    setSelectedWorkTypes((previous) =>
+      previous.includes(workType)
+        ? previous.filter((item) => item !== workType)
+        : [...previous, workType]
+    );
+  };
+
   const resetFilters = () => {
     setSelectedDepartments(departments);
     setSelectedStatuses(statuses);
+    setSelectedWorkTypes(workTypes);
+    setSelectedRoadId(null);
   };
 
-  const visibleProjects = projects.filter(
-    (project) =>
-      selectedDepartments.includes(project.department) &&
-      selectedStatuses.includes(project.status)
+  const visibleProjects = useMemo(
+    () =>
+      projects.filter(
+        (project) =>
+          selectedDepartments.includes(project.department) &&
+          selectedStatuses.includes(project.status) &&
+          selectedWorkTypes.includes(project.workType)
+      ),
+    [selectedDepartments, selectedStatuses, selectedWorkTypes]
+  );
+
+  const selectedRoadProjects = useMemo(
+    () =>
+      selectedRoadId
+        ? visibleProjects.filter((p) => p.roadSegmentId === selectedRoadId)
+        : [],
+    [visibleProjects, selectedRoadId]
   );
 
   // Create the map and its markers only once.
   useEffect(() => {
     if (!mapContainer.current) return;
 
+    const markersMap = projectMarkers.current;
+
     const map = new MapLibreMap({
       container: mapContainer.current,
       center: [80.2535, 13.0650],
       zoom: 14,
-
       style: {
         version: 8,
         sources: {
           osm: {
             type: 'raster',
-            tiles: [
-              'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-            ],
+            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
             tileSize: 256,
             attribution: '© OpenStreetMap contributors'
           }
@@ -174,13 +208,10 @@ function CivicMap() {
       }
     });
 
-    map.addControl(
-      new NavigationControl(),
-      'top-right'
-    );
+    mapRef.current = map;
+    map.addControl(new NavigationControl(), 'top-right');
 
     map.on('load', () => {
-      // Add road network.
       const roadGeoJSON = {
         type: 'FeatureCollection' as const,
         features: roads.map((road) => ({
@@ -213,10 +244,13 @@ function CivicMap() {
         }
       });
 
-      // Add clickable road markers.
+      map.on('click', 'civic-road-lines', (e) => {
+        const id = e.features?.[0]?.properties?.roadId as string | undefined;
+        if (id) setSelectedRoadId(id);
+      });
+
       roads.forEach((road, index) => {
         const element = document.createElement('div');
-
         element.style.cssText = `
           width: 32px;
           height: 32px;
@@ -231,8 +265,8 @@ function CivicMap() {
           cursor: pointer;
           box-shadow: 0 2px 6px #0004;
         `;
-
         element.textContent = String(index + 1);
+        element.onclick = () => setSelectedRoadId(road.id);
 
         new Marker({ element })
           .setLngLat(road.coordinates[1])
@@ -247,10 +281,8 @@ function CivicMap() {
           .addTo(map);
       });
 
-      // Add department project markers.
       projects.forEach((project) => {
         const element = document.createElement('div');
-
         element.style.cssText = `
           width: 38px;
           height: 38px;
@@ -266,7 +298,6 @@ function CivicMap() {
           cursor: pointer;
           box-shadow: 0 2px 7px #0005;
         `;
-
         element.textContent = project.symbol;
 
         const marker = new Marker({ element })
@@ -276,45 +307,71 @@ function CivicMap() {
               createPopup(project.department, [
                 ['Project ID', project.id],
                 ['Work Type', project.workType],
-                ['Status', project.status]
+                ['Status', project.status],
+                ['Road ID', project.roadSegmentId]
               ])
             )
           )
           .addTo(map);
 
-        projectMarkers.current.set(project.id, marker);
+        markersMap.set(project.id, marker);
       });
-
-      console.log('CivicSync GIS map loaded');
-      console.log('Roads:', roads.length);
-      console.log('Projects:', projects.length);
     });
 
     return () => {
-      projectMarkers.current.clear();
+      markersMap.clear();
       map.remove();
+      mapRef.current = null;
     };
   }, []);
+
+  // Highlight selected road segment.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.getLayer('civic-road-lines')) return;
+
+    map.setPaintProperty('civic-road-lines', 'line-color', [
+      'case',
+      ['==', ['get', 'roadId'], selectedRoadId ?? ''],
+      '#dc2626',
+      '#ff5a1f'
+    ]);
+    map.setPaintProperty('civic-road-lines', 'line-width', [
+      'case',
+      ['==', ['get', 'roadId'], selectedRoadId ?? ''],
+      10,
+      7
+    ]);
+  }, [selectedRoadId]);
 
   // Update marker visibility whenever filters change.
   useEffect(() => {
     projects.forEach((project) => {
       const marker = projectMarkers.current.get(project.id);
-
       if (!marker) return;
 
       const shouldShow =
         selectedDepartments.includes(project.department) &&
-        selectedStatuses.includes(project.status);
+        selectedStatuses.includes(project.status) &&
+        selectedWorkTypes.includes(project.workType);
 
-      marker.getElement().style.display =
-        shouldShow ? 'flex' : 'none';
+      marker.getElement().style.display = shouldShow ? 'flex' : 'none';
     });
-  }, [selectedDepartments, selectedStatuses]);
+  }, [selectedDepartments, selectedStatuses, selectedWorkTypes]);
+
+  // Run spatial overlap analysis for visible projects.
+  useEffect(() => {
+    let active = true;
+    runSpatialAnalysis(visibleProjects, 300).then((res) => {
+      if (active) setAnalysis(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [visibleProjects]);
 
   return (
     <div style={{ width: '100%' }}>
-
       {/* Filter panel */}
       <div
         style={{
@@ -339,13 +396,8 @@ function CivicMap() {
             <h3 style={{ margin: 0, fontSize: '18px' }}>
               Infrastructure Filters
             </h3>
-
-            <p style={{
-              margin: '5px 0 0',
-              color: '#64748b',
-              fontSize: '13px'
-            }}>
-              Filter projects by department and work status.
+            <p style={{ margin: '5px 0 0', color: '#64748b', fontSize: '13px' }}>
+              Filter projects by department, work status, and work type.
             </p>
           </div>
 
@@ -364,16 +416,9 @@ function CivicMap() {
           </button>
         </div>
 
-        <div style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '30px'
-        }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '30px' }}>
           <div>
-            <h4 style={{ margin: '0 0 10px', fontSize: '14px' }}>
-              Department
-            </h4>
-
+            <h4 style={{ margin: '0 0 10px', fontSize: '14px' }}>Department</h4>
             {departments.map((department) => (
               <label
                 key={department}
@@ -400,7 +445,6 @@ function CivicMap() {
             <h4 style={{ margin: '0 0 10px', fontSize: '14px' }}>
               Project Status
             </h4>
-
             {statuses.map((status) => (
               <label
                 key={status}
@@ -419,6 +463,30 @@ function CivicMap() {
                   onChange={() => toggleStatus(status)}
                 />
                 {status}
+              </label>
+            ))}
+          </div>
+
+          <div>
+            <h4 style={{ margin: '0 0 10px', fontSize: '14px' }}>Work Type</h4>
+            {workTypes.map((workType) => (
+              <label
+                key={workType}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginBottom: '9px',
+                  fontSize: '14px',
+                  cursor: 'pointer'
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedWorkTypes.includes(workType)}
+                  onChange={() => toggleWorkType(workType)}
+                />
+                {workType}
               </label>
             ))}
           </div>
@@ -467,6 +535,68 @@ function CivicMap() {
         <span>🔵 Water Supply</span>
         <span>🟡 Electricity</span>
         <span>🟢 Drainage</span>
+      </div>
+
+      {/* Selected road segment panel */}
+      {selectedRoadId && (
+        <div
+          style={{
+            marginTop: '14px',
+            padding: '14px 16px',
+            background: '#fff7ed',
+            border: '1px solid #fed7aa',
+            borderRadius: '10px',
+            fontSize: '14px'
+          }}
+        >
+          <strong>Selected Road Segment: {selectedRoadId}</strong>
+          {selectedRoadProjects.length === 0 ? (
+            <p style={{ margin: '6px 0 0', color: '#64748b' }}>
+              No visible projects linked to this road.
+            </p>
+          ) : (
+            <ul style={{ margin: '8px 0 0', paddingLeft: '18px' }}>
+              {selectedRoadProjects.map((p) => (
+                <li key={p.id}>
+                  <strong>{p.id}</strong> — {p.name} ({p.department}, {p.workType}, {p.status})
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Spatial overlap output for Conflict Engine */}
+      <div
+        style={{
+          marginTop: '14px',
+          padding: '14px 16px',
+          background: '#f8fafc',
+          border: '1px solid #e2e8f0',
+          borderRadius: '10px',
+          fontSize: '14px'
+        }}
+      >
+        <strong>Spatial Overlap Output (Conflict Engine Handoff)</strong>
+        <p style={{ margin: '4px 0 8px', color: '#64748b', fontSize: '12px' }}>
+          CRS: {analysis?.crs ?? 'EPSG:4326'} | Threshold:{' '}
+          {analysis?.proximityThresholdMeters ?? 300}m | Operational severity is not classified here.
+        </p>
+        {!analysis || analysis.overlaps.length === 0 ? (
+          <p style={{ margin: 0, color: '#475569' }}>
+            No spatial overlaps or proximity alerts detected for the visible projects.
+          </p>
+        ) : (
+          <ul style={{ margin: 0, paddingLeft: '18px' }}>
+            {analysis.overlaps.map((o) => (
+              <li key={o.pairId}>
+                <strong>{o.projectIds.join(' ↔ ')}</strong> | Roads:{' '}
+                {o.roadSegmentIds.join(', ')} | Distance: {o.distanceMeters}m | Type:{' '}
+                <code>{o.overlapType}</code>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );
